@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Curso de guitarra</title>
+<style>
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#14110f;color:#ece4da;font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{width:min(340px,88vw)}h1{font-size:1.4rem;margin:0 0 4px}p{color:#a3978a;margin:0 0 18px}label{display:block;margin:12px 0 6px}
+input,button{box-sizing:border-box;width:100%;font:inherit;padding:12px;border-radius:10px;border:1px solid #3a332d}input{background:#262019;color:inherit}
+button{margin-top:16px;background:#e9b44c;color:#1b1510;font-weight:700;cursor:pointer}button.l{background:none;border:0;color:#e9b44c;font-weight:400;margin-top:6px}button:disabled{opacity:.6}
+#aviso{margin:14px 0 0;color:#ff9a86}
+</style>
+</head>
+<body>
+<main>
+<h1>Curso de guitarra</h1>
+<p id="sub" role="status">Abrindo…</p>
+<form id="f" hidden>
+<label for="email">E-mail</label><input id="email" type="email" autocomplete="username" required>
+<label for="senha">Senha</label><input id="senha" type="password" autocomplete="current-password" minlength="8" required>
+<div id="cv" hidden><label for="convite">Código do convite</label><input id="convite" autocomplete="off" spellcheck="false"></div>
+<button id="ir">Entrar</button>
+<button id="troca" type="button" class="l">Primeiro acesso: criar minha senha</button>
+<p id="aviso" role="alert"></p>
+</form>
+</main>
+<script>
+// Este arquivo é público e não tem nada do curso. As páginas ficam num bucket privado e só baixam com o login de um e-mail liberado.
+(() => {
+  const URL_BANCO = 'https://vdzsphcvlkjsomekrpuv.supabase.co', CHAVE = 'sb_publishable_iwaLKRy4REWlObcVSLsrCw_oPvZ_MaP', SESSAO = 'guitarra.sessao';
+  const $ = id => document.getElementById(id);
+  const PAGINAS = ['aprender-musicas', 'caged-re-maior', 'caged-re-menor', 'mr-crowley-solo-analise', 'modos-para-riffs-analise'];
+  const nome = location.pathname.replace(/\/+$/, '').split('/').pop().replace(/\.html$/, '');
+  const pagina = (PAGINAS.includes(nome) ? nome : 'index') + '.html';
+  const le = () => { try { return JSON.parse(localStorage.getItem(SESSAO)); } catch (e) { return null; } };
+  const guarda = s => { if (s) localStorage.setItem(SESSAO, JSON.stringify({ a: s.access_token, r: s.refresh_token, ate: Date.now() + (s.expires_in - 60) * 1000 })); else localStorage.removeItem(SESSAO); };
+  const auth = async (rota, corpo) => { const r = await fetch(URL_BANCO + '/auth/v1/' + rota, { method: 'POST', headers: { apikey: CHAVE, 'content-type': 'application/json' }, body: JSON.stringify(corpo) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.msg || j.error_description || j.message || ''), { status: r.status }); return j; };
+  const trava = f => navigator.locks ? navigator.locks.request('guitarra.sessao', f) : f();
+  // devolve um token válido, renovando quando venceu; null = precisa entrar de novo
+  const token = () => trava(async () => { const s = le(); if (!s) return null; if (s.ate > Date.now()) return s.a;
+    try { const n = await auth('token?grant_type=refresh_token', { refresh_token: s.r }); guarda(n); return n.access_token; } catch (e) { if (e.status) { guarda(null); return null; } throw e; } });
+  window.__guitarra = { url: URL_BANCO, chave: CHAVE, token }; // usado pela tela de sugestões
+  const mostra = t => { $('sub').textContent = t; $('f').hidden = false; };
+  async function abre() {
+    $('f').hidden = true; $('sub').textContent = 'Abrindo…';
+    try {
+      const t = await token(); if (!t) return mostra('Página particular. Entre com o e-mail que foi liberado para você.');
+      // no-cache = pergunta se mudou: a versão nova chega sozinha e, se nada mudou, não baixa de novo
+      const d = await fetch(URL_BANCO + '/rest/v1/rpc/sou_dono', { method: 'POST', headers: { apikey: CHAVE, authorization: 'Bearer ' + t, 'content-type': 'application/json' }, body: '{}' });
+      if (d.status >= 500) throw new Error();
+      const pasta = d.ok && await d.json() === true ? 'dono/' : 'geral/';
+      const r = await fetch(URL_BANCO + '/storage/v1/object/authenticated/curso/' + pasta + pagina, { headers: { apikey: CHAVE, authorization: 'Bearer ' + t }, cache: 'no-cache' });
+      if (!r.ok) { if (r.status >= 500) throw new Error(); if (pagina !== 'index.html') { $('sub').innerHTML = 'Esta página não está disponível. <a href="/guitarra" style="color:#e9b44c">Voltar ao curso</a>'; return; } guarda(null); return mostra('Este e-mail não tem acesso ao curso.'); }
+      const html = await r.text(); document.open(); document.write(html); document.close();
+    } catch (e) { mostra('Não consegui abrir agora. Verifique a internet e recarregue a página.'); }
+  }
+  let novo = false;
+  const modo = n => { novo = n; $('cv').hidden = !novo; $('convite').required = novo; $('ir').textContent = novo ? 'Criar senha e entrar' : 'Entrar'; $('troca').textContent = novo ? 'Já tenho senha' : 'Primeiro acesso: criar minha senha'; $('senha').autocomplete = novo ? 'new-password' : 'current-password'; $('aviso').textContent = ''; };
+  $('troca').onclick = () => modo(!novo);
+  // o link do convite traz o código depois do #, que não vai para o servidor do site
+  const cv = /^#convite=([\w-]+)$/.exec(location.hash); if (cv) { $('convite').value = cv[1]; modo(true); history.replaceState(null, '', location.pathname); }
+  $('f').onsubmit = async e => { e.preventDefault(); $('aviso').textContent = ''; $('ir').disabled = true;
+    const c = { email: $('email').value.trim(), password: $('senha').value };
+    try { if (novo) c.data = { convite: $('convite').value.trim() }; const s = await auth(novo ? 'signup' : 'token?grant_type=password', c); if (!s.access_token) throw Object.assign(new Error('confirm'), { status: 400 }); guarda(s); abre(); }
+    catch (x) { $('aviso').textContent = !x.status ? 'Sem conexão. Tente de novo.' : x.status === 429 ? 'Muitas tentativas. Espere um minuto.' : /already/i.test(x.message) ? 'Você já tem senha: use "Já tenho senha".' : /password/i.test(x.message) && novo ? 'Use uma senha mais forte, com 8 caracteres ou mais.' : novo ? 'Não deu para criar o acesso. Confira se o e-mail é o que foi liberado e se o convite ainda não foi usado.' : 'E-mail ou senha incorretos.'; }
+    $('ir').disabled = false; };
+  abre();
+})();
+</script>
+</body>
+</html>
